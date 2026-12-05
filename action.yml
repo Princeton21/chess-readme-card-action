@@ -23,7 +23,7 @@ inputs:
   user_agent:
     description: User-Agent sent to chess.com; chess.com asks for one with contact details
     required: false
-    default: chess-readme-card-action/1
+    default: "Promote-Action/1.0 (+https://github.com/Princeton21/chess-readme-card-action)"
 runs:
   using: node24
   main: index.js

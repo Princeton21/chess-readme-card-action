@@ -8,7 +8,7 @@ const IMAGE_MAGIC = {"image/jpeg": [0xff, 0xd8], "image/png": [0x89, 0x50], "ima
 export const USERNAME_RE = /^[A-Za-z0-9_-]{3,25}$/;
 export class NotFound extends Error {}
 
-export function makeClient({userAgent = "chess-readme-card/0.1", fetchImpl = globalThis.fetch, timeoutMs = 15_000} = {}) {
+export function makeClient({userAgent = "Promote/1.0 (+https://github.com/Princeton21/chess-readme-card)", fetchImpl = globalThis.fetch, timeoutMs = 15_000} = {}) {
   async function get(url, init = {}) {
     const res = await fetchImpl(url, {headers: {"User-Agent": userAgent}, signal: AbortSignal.timeout(timeoutMs), ...init});
     if (res.status === 404 || res.status === 410) throw new NotFound(url);
@@ -20,7 +20,8 @@ export function makeClient({userAgent = "chess-readme-card/0.1", fetchImpl = glo
     try {
       const u = new URL(url);
       if (u.protocol !== "https:" || u.hostname !== AVATAR_HOST) return null;
-      const res = await get(u.href, {redirect: "error"});
+      // never follow a redirect off the CDN; Workers reject "error", and a manual 3xx fails get()'s ok check
+      const res = await get(u.href, {redirect: "manual"});
       const type = (res.headers.get("content-type") || "").split(";")[0].trim();
       const buf = new Uint8Array(await res.arrayBuffer());
       const magic = IMAGE_MAGIC[type];

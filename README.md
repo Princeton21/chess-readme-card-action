@@ -74,3 +74,5 @@ Inputs: `username` (required), `cards`, `out` (default `chess-cards`), `tz` (def
 Colours and board shades are original. chess.com's own board colours and piece art are its IP, so they are not offered. Pieces are rendered in Blender for this project; the knight's outline follows the Cburnett set by Colin M.L. Burnett (BSD licence).
 
 Accuracy is the average over games chess.com analysed in the last 64 days.
+
+MIT licence, see `LICENSE`.
