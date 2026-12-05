@@ -70,6 +70,7 @@ export function derive(raw, {username, tz = "UTC", now = Date.now()}) {
   const hourFmt = fmt({hour: "numeric", hourCycle: "h23"});
   const wdayFmt = fmt({weekday: "long"});
   const shortDate = fmt({day: "numeric", month: "short"});
+  const longDate = fmt({day: "numeric", month: "short", year: "numeric"});
   const {profile = {}, stats = {}} = raw;
 
   // 64 days, a1 = 63 days ago, h8 = today (in tz). Every game-based stat uses this window.
@@ -82,8 +83,8 @@ export function derive(raw, {username, tz = "UTC", now = Date.now()}) {
     .map(g => {
       const white = String(g.white.username).toLowerCase() === me;
       const mine = white ? g.white : g.black, opp = white ? g.black : g.white;
-      return {end: g.end_time * 1000, white, my: mine.rating, opp: opp.rating, oppResult: opp.result,
-        res: mine.result === "win" ? "W" : DRAWS.has(mine.result) ? "D" : "L", pgn: g.pgn, fen: g.fen, tcn: g.tcn, tc: g.time_control};
+      return {end: g.end_time * 1000, white, my: mine.rating, opp: opp.rating, oppName: String(opp.username || "?").slice(0, 32), oppResult: opp.result,
+        res: mine.result === "win" ? "W" : DRAWS.has(mine.result) ? "D" : "L", acc: Number(g.accuracies?.[white ? "white" : "black"]), pgn: g.pgn, fen: g.fen, tcn: g.tcn, tc: g.time_control};
     })
     .sort((a, b) => a.end - b.end);
   const wins = games.filter(g => g.res === "W");
@@ -95,8 +96,8 @@ export function derive(raw, {username, tz = "UTC", now = Date.now()}) {
     perWeekday[w] = (perWeekday[w] || 0) + 1;
   }
   const days = keys.map(k => perDay[k] || 0);
-  let streak = 0, run = 0;
-  for (const n of days) { run = n ? run + 1 : 0; streak = Math.max(streak, run); }
+  let streak = 0, streakAt = 0, run = 0;
+  days.forEach((n, i) => { run = n ? run + 1 : 0; if (run > streak) [streak, streakAt] = [run, i - run + 1]; });
   const busiest = Object.entries(perWeekday).sort((a, b) => b[1] - a[1])[0]?.[0] || null;
 
   const mateCount = Object.fromEntries(PIECES.map(([p]) => [p, 0]));
@@ -106,13 +107,14 @@ export function derive(raw, {username, tz = "UTC", now = Date.now()}) {
 
   const hours = Array.from({length: 24}, () => ({n: 0, w: 0}));
   for (const g of games) { const h = Number(hourFmt.format(g.end)) % 24; hours[h].n++; if (g.res === "W") hours[h].w++; }
+  // twelve fixed two-hour rounds, the columns of the timetable card
+  const slots = Array.from({length: 12}, (_, i) => ({h: 2 * i, n: hours[2 * i].n + hours[2 * i + 1].n, w: hours[2 * i].w + hours[2 * i + 1].w}));
   let best = null, worst = null;
   if (games.length >= 20) {
     const minN = Math.max(5, Math.round(games.length * 0.03));
-    for (let h = 0; h < 24; h++) {
-      const a = hours[h], b = hours[(h + 1) % 24], n = a.n + b.n;
+    for (const {h, n, w} of slots) {
       if (n < minN) continue;
-      const slot = {h, n, rate: (a.w + b.w) / n};
+      const slot = {h, n, rate: w / n};
       if (!best || slot.rate > best.rate) best = slot;
       if (!worst || slot.rate < worst.rate) worst = slot;
     }
@@ -122,10 +124,14 @@ export function derive(raw, {username, tz = "UTC", now = Date.now()}) {
   for (const g of wins) if (Number.isFinite(g.opp) && (!sig || g.opp >= sig.opp)) sig = g;
   const sigPiece = sig && PIECES.find(([p]) => p === matingPiece(sig.pgn))?.[1];
   const signature = sig && {
-    opp: sig.opp, gap: sig.opp - sig.my, moves: Math.ceil(sanMoves(sig.pgn).length / 2), tc: tcLabel(sig.tc), date: shortDate.format(sig.end),
+    opp: sig.opp, my: sig.my, oppName: sig.oppName, result: sig.white ? "1–0" : "0–1", gap: sig.opp - sig.my, moves: Math.ceil(sanMoves(sig.pgn).length / 2), tc: tcLabel(sig.tc), date: shortDate.format(sig.end),
     method: sig.oppResult === "checkmated" ? (sigPiece ? `${sigPiece} mate` : "Checkmate") : WIN_BY[sig.oppResult] ? `Won by ${WIN_BY[sig.oppResult].toLowerCase()}` : "Win",
-    mate: sig.oppResult === "checkmated", white: sig.white, board: fenBoard(sig.fen), move: lastMove(sig.tcn)
+    mate: sig.oppResult === "checkmated", white: sig.white, accuracy: Number.isFinite(sig.acc) ? sig.acc : null, board: fenBoard(sig.fen), move: lastMove(sig.tcn)
   };
+
+  // accuracy only exists for games chess.com has analysed (Game Review); average what is there
+  const accs = games.map(g => g.acc).filter(a => Number.isFinite(a) && a >= 0 && a <= 100);
+  const accuracy = {n: accs.length, avg: accs.length ? Math.round(10 * accs.reduce((a, b) => a + b, 0) / accs.length) / 10 : null, best: accs.length ? Math.max(...accs) : null};
 
   let winStreak = 0; run = 0;
   for (const g of games) { run = g.res === "W" ? run + 1 : 0; winStreak = Math.max(winStreak, run); }
@@ -134,7 +140,7 @@ export function derive(raw, {username, tz = "UTC", now = Date.now()}) {
     const s = stats[`chess_${k}`];
     if (!s?.last?.rating) return [];
     const r = s.record || {};
-    return [{k, label, now: s.last.rating, best: s.best?.rating ?? s.last.rating, w: r.win || 0, l: r.loss || 0, d: r.draw || 0}];
+    return [{k, label, now: s.last.rating, best: s.best?.rating ?? s.last.rating, bestDate: s.best?.date ? longDate.format(s.best.date * 1000) : null, w: r.win || 0, l: r.loss || 0, d: r.draw || 0}];
   });
   const peak = Math.max(0, ...modes.map(x => x.best));
   const played = modes.reduce((a, x) => a + x.w + x.l + x.d, 0);
@@ -145,14 +151,15 @@ export function derive(raw, {username, tz = "UTC", now = Date.now()}) {
     profile: {
       username: String(profile.url || "").split("/").pop() || profile.username || username,
       name: profile.name || profile.username || username, title: profile.title || null, league: profile.league || null,
-      country: countryName(profile.country), followers: profile.followers || 0,
+      country: countryName(profile.country), fed: String(profile.country || "").split("/").pop().match(/^[A-Z]{2}$/)?.[0] || null, followers: profile.followers || 0,
       lastOnline: profile.last_online ? shortDate.format(profile.last_online * 1000) : null, avatar: raw.avatar || null
     },
     modes,
     puzzles: {peak: stats.tactics?.highest?.rating || null, rush},
-    activity: {days, total: days.reduce((a, b) => a + b, 0), streak, busiest, today: days[63]},
+    accuracy,
+    activity: {days, total: days.reduce((a, b) => a + b, 0), streak, streakAt, busiest, today: days[63]},
     mates: {counts: mateCount, total: Object.values(mateCount).reduce((a, b) => a + b, 0), winBy, wins: wins.length},
-    clock: {hours, best, worst, games: games.length, tz},
+    clock: {hours, slots, best, worst, games: games.length, tz},
     signature,
     trophies: [
       [rank(peak, [2200, 1900, 1600, 1300]), peak.toLocaleString("en"), "peak rating"],

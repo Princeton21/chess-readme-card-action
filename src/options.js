@@ -1,7 +1,7 @@
 // Allow-list parsing for card options. Same keys for the hosted URL and the Action.
 import {USERNAME_RE} from "./chesscom.js";
 import {CARDS} from "./cards.js";
-import {THEMES} from "./themes.js";
+import {THEMES, BOARDS} from "./themes.js";
 import {MODES} from "./derive.js";
 
 const SIZES = ["s", "m", "l"];
@@ -21,7 +21,8 @@ export function parseOptions(params) {
     username,
     card: Object.hasOwn(CARDS, get("card")) ? get("card") : "profile",
     size: SIZES.includes(get("size")) ? get("size") : "m",
-    theme: Object.hasOwn(THEMES, get("theme")) ? get("theme") : "vinyl",
+    theme: Object.hasOwn(THEMES, get("theme")) ? get("theme") : "dark",
+    board: Object.hasOwn(BOARDS, get("board")) ? get("board") : "green",
     hide: get("hide").split(",").filter(k => MODE_KEYS.includes(k)),
     avatar: get("avatar") !== "false",
     anim: get("animations") !== "false",
