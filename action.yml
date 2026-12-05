@@ -1,0 +1,29 @@
+name: chess-readme-card
+description: Generate chess.com stat cards (SVG) for a GitHub profile README. Unofficial; not affiliated with chess.com.
+author: Princeton21
+branding:
+  icon: award
+  color: green
+inputs:
+  username:
+    description: chess.com username
+    required: true
+  cards:
+    description: "One card per line: <file>.svg?card=..&size=..&theme=.. (same options as the hosted URL)"
+    required: false
+    default: "chess-profile.svg?card=profile&size=l"
+  out:
+    description: Folder to write the SVG files into, relative to the workspace
+    required: false
+    default: chess-cards
+  tz:
+    description: IANA time zone for the activity board and best-hours card, e.g. Asia/Kolkata
+    required: false
+    default: UTC
+  user_agent:
+    description: User-Agent sent to chess.com; chess.com asks for one with contact details
+    required: false
+    default: chess-readme-card-action/1
+runs:
+  using: node24
+  main: index.js
